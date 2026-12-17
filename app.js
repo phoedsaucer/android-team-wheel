@@ -31,10 +31,7 @@ let busy = false;
 let queued = false;
 let editorRevision = null;
 let resetRevision = null;
-let token = "";
-try { token = sessionStorage.getItem("wheel-editor-code") || ""; } catch {}
 const apiOrigin = window.WHEEL_API_ORIGIN;
-const accessDialog = byId("access-dialog");
 const preferenceKey = "android-team-wheel:preferences";
 
 let spinning = false;
@@ -67,14 +64,6 @@ function defaultState() {
   ]));
 }
 
-function setToken(next) {
-  token = next;
-  try {
-    if (token) sessionStorage.setItem("wheel-editor-code", token);
-    else sessionStorage.removeItem("wheel-editor-code");
-  } catch {}
-  byId("manage-access").textContent = token ? "Выйти из режима управления" : "Ввести код команды";
-}
 function feedback(message) {
   byId("sync-error").textContent = message;
   byId("sync-error").hidden = !message;
@@ -84,19 +73,18 @@ function apply(next) {
   for (const role in roles) if (next[role].revision >= (state[role].revision ?? -1)) state[role] = next[role];
   synced = true;
 }
-async function request(payload, code = token) {
+async function request(payload) {
   if (!apiOrigin) throw Error("not-configured");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6500);
   try {
     const r = await fetch(new URL("/api/state", apiOrigin), {
       cache: "no-store", signal: ctrl.signal,
-      ...(payload ? {method:"POST", headers:{"Content-Type":"application/json",...(code?{"Authorization":"Bearer "+code}:{})}, body:JSON.stringify(payload)} : {}),
+      ...(payload ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)} : {}),
     });
     const data = await r.json();
     if (data.state) apply(data.state);
     if (!r.ok) {
-      if (r.status===401 && code===token) setToken("");
       throw Error(data.error || "unavailable");
     }
     return data;
@@ -115,34 +103,10 @@ async function refresh() {
 }
 function explain(error) {
   if (error.message==="conflict") return "Колесо уже обновилось у коллег. Проверьте новый результат и повторите действие, если нужно.";
-  if (error.message==="unauthorized") return "Код не подошёл. Введите действующий код команды.";
   return "Не удалось связаться с общим колесом. Обновите страницу перед повтором.";
 }
-byId("manage-access").addEventListener("click", () => {
-  if (token) { setToken(""); render(); return; }
-  byId("access-input").value = "";
-  byId("access-error").textContent = "";
-  accessDialog.showModal();
-});
-for (const id of ["close-access","cancel-access"])
-  byId(id).addEventListener("click",()=>accessDialog.close());
-byId("access-form").addEventListener("submit",async e=>{
-  e.preventDefault();
-  const button=e.currentTarget.querySelector('button[type="submit"]');
-  const code=byId("access-input").value.trim();
-  button.disabled=true;
-  try {
-    await request({action:"authorize"},code);
-    setToken(code);
-    accessDialog.close();
-    feedback("");
-    await refresh();
-  } catch(error) {
-    byId("access-error").textContent=explain(error);
-  } finally {button.disabled=false;}
-});
 async function mutate(action, extras, revision) {
-  if (busy || !synced || !token) return false;
+  if (busy || !synced) return false;
   busy=true;
   feedback("");
   render();
@@ -234,14 +198,13 @@ function render() {
   byId("result-name").textContent = winner ? winner.name : synced ? "Колесо ещё не крутили" : "Результат не загружен";
   const pending = Boolean(data.pending);
   const unavailable = spinning || busy || pending || !synced;
-  const readonly = unavailable || !token;
   spin.disabled = unavailable || !active.length;
   byId("spin-label").textContent = spinning ? "Колесо крутится…" : busy ? "Проверяем…" : pending ? "У команды идёт розыгрыш…" : active.length ? "Крутить колесо" : "Нет участников на колесе";
-  byId("edit").disabled = readonly;
-  byId("reset").disabled = readonly || !parked.length;
+  byId("edit").disabled = unavailable;
+  byId("reset").disabled = unavailable || !parked.length;
   spinDuration.disabled = spinning || busy;
   byId("sync-status").textContent = !synced ? "Нет связи с общим колесом. Повторяем подключение…" :
-    token ? "Общее колесо · управление включено" : "Общее колесо · вращение без кода";
+    "Общее колесо · изменения видны всем";
   drawWheel(active, 0);
 }
 
@@ -294,7 +257,7 @@ spin.addEventListener("click", async () => {
   }
   let frame;
   try {
-    const {draw}=await request({action:"spin",role,seconds,revision:data.revision},"");
+    const {draw}=await request({action:"spin",role,seconds,revision:data.revision});
     if(!draw||!active[draw.index])throw Error("unavailable");
     spinning=true;
     const target=(3+Math.floor(seconds/2)-draw.index/active.length)*turn;
@@ -396,7 +359,6 @@ byId("edit-form").addEventListener("submit", async event => {
   } finally {button.disabled=false;}
 });
 
-setToken(token);
 render();
 void refresh();
 setInterval(refresh,4000);

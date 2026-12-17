@@ -8,7 +8,7 @@
 <title>Колесо команды</title>
 <link rel="stylesheet" href="style.css?v=shared-v1">
 <script defer src="shared-config.js"></script>
-<script defer src="app.js?v=shared-v2"></script>
+<script defer src="app.js?v=shared-v3"></script>
 </head>
 <body>
 <header class="top"><div class="shell brand"><span class="logo" aria-hidden="true">✳</span> Android-команда</div></header>
@@ -16,8 +16,7 @@
   <div class="intro">
     <h1>Колесо <span>команды<span class="period">.</span></span></h1>
     <p>Выберите роль. Колесо и парковка общие для всей команды.</p>
-    <div class="sync-bar"><p id="sync-status" class="subtext" role="status">Подключаемся…</p>
-    <button id="manage-access" class="quiet" type="button">Ввести код команды</button></div>
+    <div class="sync-bar"><p id="sync-status" class="subtext" role="status">Подключаемся…</p></div>
     <p id="sync-error" class="warning" role="alert" hidden></p>
   </div>
   <nav class="tabs" role="tablist" aria-label="Роль">
@@ -70,15 +69,6 @@
     </aside>
   </div>
 </main>
-<dialog id="access-dialog">
-  <form id="access-form">
-    <div class="dialog-head"><h2>Код команды</h2><button class="icon-button" id="close-access" type="button" aria-label="Закрыть">×</button></div>
-    <p class="subtext">Код нужен только для изменения списка и сброса парковки. Крутить колесо можно без кода.</p>
-    <input id="access-input" type="password" maxlength="200" required autocomplete="off" aria-label="Код команды">
-    <p id="access-error" class="warning" role="alert"></p>
-    <div class="dialog-actions"><button type="button" class="quiet" id="cancel-access">Отмена</button><button type="submit" class="primary">Открыть доступ</button></div>
-  </form>
-</dialog>
 <dialog id="editor">
   <form id="edit-form">
     <div class="dialog-head"><h2>Участники</h2><button type="button" class="icon-button" id="close-editor" aria-label="Закрыть">×</button></div>
@@ -92,7 +82,7 @@
 <dialog id="reset-dialog">
   <form method="dialog">
     <h2>Сбросить парковку?</h2>
-    <p class="subtext">Все участники из парковки вернутся на колесо этой роли.</p>
+    <p class="subtext">Все участники из парковки вернутся на колесо этой роли. Сброс будет виден всей команде.</p>
     <div class="dialog-actions"><button class="quiet" value="cancel" autofocus>Отмена</button><button class="primary" value="reset">Сбросить</button></div>
   </form>
 </dialog>

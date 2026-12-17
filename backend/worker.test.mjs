@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './worker.mjs';
 
-const origin='https://phoedsaucer.github.io', token='test-token-long-enough-1234567';
+const origin='https://phoedsaucer.github.io';
 function harness(){
  const db=new DatabaseSync(':memory:');
  const dbBinding={prepare(sql){
@@ -12,26 +12,24 @@ function harness(){
     run:async()=>({meta:{changes:Number(statement.run(...values).changes)}})}}
    return {...query([]),bind:(...values)=>query(values)};
  }};
- const env={EDITOR_TOKEN:token,DB:dbBinding};
- return {call:(payload, key=token, requestOrigin=origin)=>worker.fetch(new Request('https://api.example/api/state',
-   {method:payload?'POST':'GET',headers:{Origin:requestOrigin,...(payload?{Authorization:'Bearer '+key,'Content-Type':'application/json'}:{})},
+ const env={DB:dbBinding};
+ return {call:(payload, requestOrigin=origin)=>worker.fetch(new Request('https://api.example/api/state',
+   {method:payload?'POST':'GET',headers:{Origin:requestOrigin,...(payload?{'Content-Type':'application/json'}:{})},
    body:payload?JSON.stringify(payload):undefined}),env),db};
 }
-test('anyone can view or spin; edits and resets require the code',async()=>{
+test('all controls work without a code, and browsers cannot write from another origin',async()=>{
  const {call}=harness();
  const data=await (await call()).json();
  assert.equal(data.state.daily.people.length,9);
- assert.equal((await call({action:'authorize'},'bad')).status,401);
- assert.equal((await call({action:'authorize'},token,'https://other.example')).status,403);
- assert.equal((await call({action:'authorize'})).status,200);
- assert.equal((await call({action:'reset',role:'retro',revision:0},'')).status,401);
- assert.equal((await call({action:'edit',role:'retro',revision:0,people:[]},'')).status,401);
- assert.equal((await call({action:'spin',role:'retro',revision:0,seconds:3},'')).status,200);
+ assert.equal((await call({action:'reset',role:'retro',revision:0},'https://other.example')).status,403);
+ assert.equal((await call({action:'edit',role:'retro',revision:0,people:[{id:'one',name:'Аня',parked:true}]})).status,200);
+ assert.equal((await call({action:'reset',role:'retro',revision:1})).status,200);
+ assert.equal((await call({action:'spin',role:'retro',revision:2,seconds:3})).status,200);
 });
 test('simultaneous spins accept only one; both clients get same winner after reveal',async()=>{
  const {call,db}=harness();
  const body={action:'spin',role:'daily',revision:0,seconds:3};
- const responses=await Promise.all([call(body,''),call(body,'')]);
+ const responses=await Promise.all([call(body),call(body)]);
  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
  const accepted=await responses.find(r=>r.status===200).json();
  assert.equal(accepted.state.daily.winner,null);

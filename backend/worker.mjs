@@ -33,13 +33,6 @@ function peopleFrom(input) {
      new Set(items.map(p=>p.name.toLocaleLowerCase('ru'))).size!==items.length) return null;
   return items;
 }
-async function same(a,b) {
-  if(typeof b!=='string'||b.length<20||a.length>200) return false;
-  const enc=new TextEncoder();
-  const [lhs,rhs]=await Promise.all([a,b].map(x=>crypto.subtle.digest('SHA-256',enc.encode(x))));
-  const A=new Uint8Array(lhs),B=new Uint8Array(rhs);
-  let diff=0; for(let i=0;i<A.length;i++)diff|=A[i]^B[i]; return diff===0;
-}
 async function readJson(request) {
   const reader=request.body?.getReader();
   if(!reader) throw Error('empty');
@@ -59,22 +52,17 @@ export default {
     const u=new URL(request.url), origin=request.headers.get('Origin');
     if(u.pathname!=='/api/state') return json({error:'not-found'},404);
     if(origin && origin!==APP_ORIGIN) return json({error:'origin'},403);
-    const cors={'Vary':'Origin','Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'3600'};
+    const cors={'Vary':'Origin','Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'3600'};
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     if(!['GET','POST'].includes(request.method))return json({error:'method'},405);
     let response, input;
-    if(request.method==='POST' && origin===APP_ORIGIN){
+    if(request.method==='POST'){
+      if(origin!==APP_ORIGIN)return json({error:'origin'},403);
       try{input=await readJson(request);}catch{response=json({error:'invalid'},400);}
     }
-    const token=(request.headers.get('Authorization')??'').match(/^Bearer (.+)$/)?.[1]??'';
-    const authorized=request.method==='GET'||(origin===APP_ORIGIN&&
-      (input?.action==='spin'||await same(token,env.EDITOR_TOKEN)));
     if(!response){
-      if(!authorized)response=json({error:'unauthorized'},401);
-      else {
-        try { response=await handle(request,env.DB,input); }
-        catch {response=json({error:'unavailable'},503);}
-      }
+      try { response=await handle(request,env.DB,input); }
+      catch {response=json({error:'unavailable'},503);}
     }
     const headers=new Headers(response.headers);
     for(const [k,v] of Object.entries(cors))headers.set(k,v);
@@ -83,7 +71,6 @@ export default {
 };
 async function handle(request,db,input){
   if(request.method==='POST'){
-    if(input?.action==='authorize')return json({authorized:true});
     if(!input||!ROLES.includes(input.role)||!Number.isSafeInteger(input.revision))return json({error:'invalid'},400);
   }
   const ddl='CREATE TABLE IF NOT EXISTS wheel (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)';

@@ -89,4 +89,3 @@ dialog .subtext { margin: 7px 0 12px; }
 
 .sync-bar{display:flex;align-items:center;gap:.65rem 1rem;flex-wrap:wrap;margin-top:.85rem}
 .sync-bar p{margin:0}
-#access-input{width:100%;margin-top:.7rem;padding:.65rem;border:1px solid #d5c9d4;border-radius:.65rem;font:inherit}
