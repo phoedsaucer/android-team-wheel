@@ -25,18 +25,34 @@ const turn = 2 * Math.PI;
 const topAngle = -Math.PI / 2;
 
 let selectedRole = "daily";
-let state = readState();
+let state = defaultState();
+let synced = false;
+let busy = false;
+let queued = false;
+let editorRevision = null;
+let resetRevision = null;
+let token = "";
+try { token = sessionStorage.getItem("wheel-editor-code") || ""; } catch {}
+const apiOrigin = window.WHEEL_API_ORIGIN;
+const accessDialog = byId("access-dialog");
+const preferenceKey = "android-team-wheel:preferences";
+
 let spinning = false;
 let editing = [];
 
-const preferences = state.preferences ?? {};
+let preferences = {};
+try { preferences = JSON.parse(localStorage.getItem(preferenceKey) || "null") ||
+  JSON.parse(localStorage.getItem(storageKey) || "null")?.preferences || {}; }
+catch { byId("storage-warning").hidden = false; }
 spinDuration.value = durationOptions.includes(preferences.duration) ? preferences.duration : "3";
 musicEnabled.checked = preferences.musicEnabled !== false;
 music.volume = 0.55;
 
 function savePreferences() {
-  state.preferences = { duration: spinDuration.value, musicEnabled: musicEnabled.checked };
-  saveState();
+  try {
+    localStorage.setItem(preferenceKey, JSON.stringify({ duration: spinDuration.value, musicEnabled: musicEnabled.checked }));
+    byId("storage-warning").hidden = true;
+  } catch { byId("storage-warning").hidden = false; }
 }
 spinDuration.addEventListener("change", savePreferences);
 musicEnabled.addEventListener("change", () => {
@@ -51,23 +67,90 @@ function defaultState() {
   ]));
 }
 
-function readState() {
+function setToken(next) {
+  token = next;
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved && Object.keys(roles).every(role => Array.isArray(saved[role]?.people))) return saved;
-  } catch {
-    byId("storage-warning").hidden = false;
-  }
-  return defaultState();
+    if (token) sessionStorage.setItem("wheel-editor-code", token);
+    else sessionStorage.removeItem("wheel-editor-code");
+  } catch {}
+  byId("manage-access").textContent = token ? "Выйти из режима управления" : "Ввести код команды";
 }
-
-function saveState() {
+function feedback(message) {
+  byId("sync-error").textContent = message;
+  byId("sync-error").hidden = !message;
+}
+function apply(next) {
+  if (!next || !Object.keys(roles).every(role => Array.isArray(next[role]?.people) && Number.isSafeInteger(next[role]?.revision))) return;
+  for (const role in roles) if (next[role].revision >= (state[role].revision ?? -1)) state[role] = next[role];
+  synced = true;
+}
+async function request(payload, code = token) {
+  if (!apiOrigin) throw Error("not-configured");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6500);
   try {
-    localStorage.setItem(storageKey, JSON.stringify(state));
-    byId("storage-warning").hidden = true;
+    const r = await fetch(new URL("/api/state", apiOrigin), {
+      cache: "no-store", signal: ctrl.signal,
+      ...(payload ? {method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+code}, body:JSON.stringify(payload)} : {}),
+    });
+    const data = await r.json();
+    if (data.state) apply(data.state);
+    if (!r.ok) {
+      if (r.status===401 && code===token) setToken("");
+      throw Error(data.error || "unavailable");
+    }
+    return data;
+  } finally { clearTimeout(timer); }
+}
+async function refresh() {
+  if (queued || document.hidden) return;
+  queued = true;
+  try {
+    await request();
+    if (!spinning) render();
   } catch {
-    byId("storage-warning").hidden = false;
-  }
+    synced = false;
+    if (!spinning) render();
+  } finally { queued = false; }
+}
+function explain(error) {
+  if (error.message==="conflict") return "Колесо уже обновилось у коллег. Проверьте новый результат и повторите действие, если нужно.";
+  if (error.message==="unauthorized") return "Код не подошёл. Введите действующий код команды.";
+  return "Не удалось связаться с общим колесом. Обновите страницу перед повтором.";
+}
+byId("manage-access").addEventListener("click", () => {
+  if (token) { setToken(""); render(); return; }
+  byId("access-input").value = "";
+  byId("access-error").textContent = "";
+  accessDialog.showModal();
+});
+for (const id of ["close-access","cancel-access"])
+  byId(id).addEventListener("click",()=>accessDialog.close());
+byId("access-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const button=e.currentTarget.querySelector('button[type="submit"]');
+  const code=byId("access-input").value.trim();
+  button.disabled=true;
+  try {
+    await request({action:"authorize"},code);
+    setToken(code);
+    accessDialog.close();
+    feedback("");
+    await refresh();
+  } catch(error) {
+    byId("access-error").textContent=explain(error);
+  } finally {button.disabled=false;}
+});
+async function mutate(action, extras, revision) {
+  if (busy || !synced || !token) return false;
+  busy=true;
+  feedback("");
+  render();
+  try {
+    await request({action, role:selectedRole, revision, ...extras});
+    return true;
+  } catch(error) { feedback(explain(error)); return false; }
+  finally { busy=false; render(); }
 }
 
 function drawWheel(active, angle) {
@@ -148,17 +231,21 @@ function render() {
   renderNames(byId("active"), active, "На колесе никого нет.", true);
   renderNames(byId("parked"), parked, "Пока никого.", false);
   byId("result-label").textContent = winner ? roles[selectedRole].result : "Последний выбор";
-  byId("result-name").textContent = winner ? winner.name : "Колесо ещё не крутили";
-  spin.disabled = spinning || !active.length;
-  byId("spin-label").textContent = spinning ? "Колесо крутится…" : active.length ? "Крутить колесо" : "Нет участников на колесе";
-  byId("edit").disabled = spinning;
-  byId("reset").disabled = spinning || !parked.length;
-  spinDuration.disabled = spinning;
+  byId("result-name").textContent = winner ? winner.name : synced ? "Колесо ещё не крутили" : "Результат не загружен";
+  const pending = Boolean(data.pending);
+  const readonly = spinning || busy || pending || !synced || !token;
+  spin.disabled = readonly || !active.length;
+  byId("spin-label").textContent = spinning ? "Колесо крутится…" : busy ? "Проверяем…" : pending ? "У команды идёт розыгрыш…" : active.length ? "Крутить колесо" : "Нет участников на колесе";
+  byId("edit").disabled = readonly;
+  byId("reset").disabled = readonly || !parked.length;
+  spinDuration.disabled = spinning || busy;
+  byId("sync-status").textContent = !synced ? "Нет связи с общим колесом. Повторяем подключение…" :
+    token ? "Общее колесо · управление включено" : "Общее колесо · просмотр";
   drawWheel(active, 0);
 }
 
 function selectRole(tab) {
-  if (spinning || tab.getAttribute("aria-selected") === "true") return;
+  if (busy || spinning || tab.getAttribute("aria-selected") === "true") return;
   selectedRole = tab.id.replace("tab-", "");
   for (const item of tabs) {
     item.setAttribute("aria-selected", String(item === tab));
@@ -187,62 +274,55 @@ for (const tab of tabs) {
   });
 }
 
-spin.addEventListener("click", () => {
-  const data = state[selectedRole];
-  const active = data.people.filter(person => !person.parked);
-  if (spinning || !active.length) return;
-
-  const index = Math.floor(Math.random() * active.length);
-  const person = active[index];
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const seconds = Number(spinDuration.value);
-  const duration = seconds * 1000;
-  const target = (3 + Math.floor(seconds / 2) - index / active.length) * turn;
-  const start = performance.now();
-  spinning = true;
+spin.addEventListener("click", async () => {
+  const role=selectedRole, data=state[role];
+  const active=data.people.filter(person=>!person.parked);
+  if (spinning || busy || !synced || !token || !active.length || data.pending) return;
+  const seconds=Number(spinDuration.value);
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  busy=true;
+  feedback("");
   render();
-
-  musicWarning.hidden = true;
+  // Start audio in the click gesture; stop immediately if the draw is rejected.
+  musicWarning.hidden=true;
   if (musicEnabled.checked) {
-    music.currentTime = 0;
-    music.play().catch(error => {
-      if (error.name !== "AbortError" && spinning && musicEnabled.checked) musicWarning.hidden = false;
+    music.currentTime=0;
+    music.play().catch(error=>{
+      if(error.name!=="AbortError"&&(spinning||busy)&&musicEnabled.checked)musicWarning.hidden=false;
     });
   }
-
   let frame;
-  function step(now) {
-    const progress = Math.min(1, (now - start) / duration);
-    drawWheel(active, target * (1 - (1 - progress) ** 4));
-    if (progress < 1) frame = requestAnimationFrame(step);
-  }
-  if (!reducedMotion) frame = requestAnimationFrame(step);
-
-  setTimeout(() => {
+  try {
+    const {draw}=await request({action:"spin",role,seconds,revision:data.revision});
+    if(!draw||!active[draw.index])throw Error("unavailable");
+    spinning=true;
+    const target=(3+Math.floor(seconds/2)-draw.index/active.length)*turn;
+    const start=performance.now(), duration=Math.max(300,draw.until-draw.serverTime);
+    byId("spin-label").textContent="Колесо крутится…";
+    function step(now){
+      const progress=Math.min(1,(now-start)/duration);
+      drawWheel(active,target*(1-(1-progress)**4));
+      if(progress<1)frame=requestAnimationFrame(step);
+    }
+    if(!reduced)frame=requestAnimationFrame(step);
+    await new Promise(resolve=>setTimeout(resolve,duration));
     cancelAnimationFrame(frame);
     music.pause();
-    drawWheel(active, target);
-    setTimeout(() => {
-      person.parked = true;
-      data.winner = person.id;
-      spinning = false;
-      saveState();
-      render();
-      (spin.disabled ? byId("reset") : spin).focus();
-    }, reducedMotion ? 0 : 430);
-  }, duration);
+    drawWheel(active,target);
+    if(!reduced)await new Promise(resolve=>setTimeout(resolve,300));
+    await request();
+  } catch(error) { feedback(explain(error)); }
+  finally { cancelAnimationFrame(frame); music.pause(); spinning=false; busy=false; render(); void refresh(); }
 });
 
-byId("reset").addEventListener("click", () => resetDialog.showModal());
-resetDialog.addEventListener("close", () => {
+byId("reset").addEventListener("click", () => {
+  resetRevision=state[selectedRole].revision;
+  resetDialog.showModal();
+});
+resetDialog.addEventListener("close", async () => {
   if (resetDialog.returnValue !== "reset") return;
   resetDialog.returnValue = "";
-  const data = state[selectedRole];
-  data.people.forEach(person => { person.parked = false; });
-  data.winner = null;
-  saveState();
-  render();
-  spin.focus();
+  if(await mutate("reset",{},resetRevision))spin.focus();
 });
 
 function addEditorRow(person) {
@@ -280,6 +360,7 @@ function addEditorRow(person) {
 }
 
 byId("edit").addEventListener("click", () => {
+  editorRevision = state[selectedRole].revision;
   editing = state[selectedRole].people.map(person => ({ ...person }));
   byId("editor-role").textContent = roles[selectedRole].title;
   byId("edit-error").textContent = "";
@@ -294,7 +375,7 @@ byId("add").addEventListener("click", () => {
 });
 byId("close-editor").addEventListener("click", () => editor.close());
 byId("cancel-edit").addEventListener("click", () => editor.close());
-byId("edit-form").addEventListener("submit", event => {
+byId("edit-form").addEventListener("submit", async event => {
   event.preventDefault();
   const names = editing.map(person => person.name.trim());
   if (names.some(name => !name)) {
@@ -305,12 +386,18 @@ byId("edit-form").addEventListener("submit", event => {
     byId("edit-error").textContent = "У участников должны быть разные имена.";
     return;
   }
-  const data = state[selectedRole];
-  data.people = editing.map((person, index) => ({ ...person, name: names[index] }));
-  if (!data.people.some(person => person.parked && person.id === data.winner)) data.winner = null;
-  saveState();
-  editor.close();
-  render();
+  const button=event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled=true;
+  try {
+    const people=editing.map((person,index)=>({...person,name:names[index]}));
+    if(await mutate("edit",{people},editorRevision))editor.close();
+    else byId("edit-error").textContent="Список не сохранён. Закройте окно, обновите список и попробуйте снова.";
+  } finally {button.disabled=false;}
 });
 
+setToken(token);
 render();
+void refresh();
+setInterval(refresh,4000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void refresh();});
+window.addEventListener("online",refresh);
