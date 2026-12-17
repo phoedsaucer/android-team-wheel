@@ -62,23 +62,27 @@ export default {
     const cors={'Vary':'Origin','Access-Control-Allow-Origin':APP_ORIGIN,'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Max-Age':'3600'};
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     if(!['GET','POST'].includes(request.method))return json({error:'method'},405);
-    let response;
+    let response, input;
+    if(request.method==='POST' && origin===APP_ORIGIN){
+      try{input=await readJson(request);}catch{response=json({error:'invalid'},400);}
+    }
     const token=(request.headers.get('Authorization')??'').match(/^Bearer (.+)$/)?.[1]??'';
-    const authorized=request.method==='GET'||(origin===APP_ORIGIN&&await same(token,env.EDITOR_TOKEN));
-    if(!authorized)response=json({error:'unauthorized'},401);
-    else {
-      try { response=await handle(request,env.DB); }
-      catch {response=json({error:'unavailable'},503);}
+    const authorized=request.method==='GET'||(origin===APP_ORIGIN&&
+      (input?.action==='spin'||await same(token,env.EDITOR_TOKEN)));
+    if(!response){
+      if(!authorized)response=json({error:'unauthorized'},401);
+      else {
+        try { response=await handle(request,env.DB,input); }
+        catch {response=json({error:'unavailable'},503);}
+      }
     }
     const headers=new Headers(response.headers);
     for(const [k,v] of Object.entries(cors))headers.set(k,v);
     return new Response(response.body,{status:response.status,headers});
   },
 };
-async function handle(request,db){
-  let input;
+async function handle(request,db,input){
   if(request.method==='POST'){
-    try{input=await readJson(request);}catch{return json({error:'invalid'},400);}
     if(input?.action==='authorize')return json({authorized:true});
     if(!input||!ROLES.includes(input.role)||!Number.isSafeInteger(input.revision))return json({error:'invalid'},400);
   }

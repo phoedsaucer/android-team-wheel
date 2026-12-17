@@ -91,7 +91,7 @@ async function request(payload, code = token) {
   try {
     const r = await fetch(new URL("/api/state", apiOrigin), {
       cache: "no-store", signal: ctrl.signal,
-      ...(payload ? {method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+code}, body:JSON.stringify(payload)} : {}),
+      ...(payload ? {method:"POST", headers:{"Content-Type":"application/json",...(code?{"Authorization":"Bearer "+code}:{})}, body:JSON.stringify(payload)} : {}),
     });
     const data = await r.json();
     if (data.state) apply(data.state);
@@ -233,14 +233,15 @@ function render() {
   byId("result-label").textContent = winner ? roles[selectedRole].result : "Последний выбор";
   byId("result-name").textContent = winner ? winner.name : synced ? "Колесо ещё не крутили" : "Результат не загружен";
   const pending = Boolean(data.pending);
-  const readonly = spinning || busy || pending || !synced || !token;
-  spin.disabled = readonly || !active.length;
+  const unavailable = spinning || busy || pending || !synced;
+  const readonly = unavailable || !token;
+  spin.disabled = unavailable || !active.length;
   byId("spin-label").textContent = spinning ? "Колесо крутится…" : busy ? "Проверяем…" : pending ? "У команды идёт розыгрыш…" : active.length ? "Крутить колесо" : "Нет участников на колесе";
   byId("edit").disabled = readonly;
   byId("reset").disabled = readonly || !parked.length;
   spinDuration.disabled = spinning || busy;
   byId("sync-status").textContent = !synced ? "Нет связи с общим колесом. Повторяем подключение…" :
-    token ? "Общее колесо · управление включено" : "Общее колесо · просмотр";
+    token ? "Общее колесо · управление включено" : "Общее колесо · вращение без кода";
   drawWheel(active, 0);
 }
 
@@ -277,7 +278,7 @@ for (const tab of tabs) {
 spin.addEventListener("click", async () => {
   const role=selectedRole, data=state[role];
   const active=data.people.filter(person=>!person.parked);
-  if (spinning || busy || !synced || !token || !active.length || data.pending) return;
+  if (spinning || busy || !synced || !active.length || data.pending) return;
   const seconds=Number(spinDuration.value);
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   busy=true;
@@ -293,7 +294,7 @@ spin.addEventListener("click", async () => {
   }
   let frame;
   try {
-    const {draw}=await request({action:"spin",role,seconds,revision:data.revision});
+    const {draw}=await request({action:"spin",role,seconds,revision:data.revision},"");
     if(!draw||!active[draw.index])throw Error("unavailable");
     spinning=true;
     const target=(3+Math.floor(seconds/2)-draw.index/active.length)*turn;
