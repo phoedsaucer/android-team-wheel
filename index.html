@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f5f1">
+<meta name="description" content="Колесо для ротации ведущих дейлика, ретро и разбора метрик в Android-команде.">
+<title>Колесо команды</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="top"><div class="shell brand"><span class="logo" aria-hidden="true">✳</span> Android-команда</div></header>
+<main class="shell">
+  <div class="intro">
+    <h1>Колесо <span>команды<span class="period">.</span></span></h1>
+    <p>Выберите роль и крутите колесо. Каждый получит свою очередь.</p>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Роль">
+    <button type="button" role="tab" id="tab-daily" aria-controls="role-panel" aria-selected="true">Ведущий дейлика</button>
+    <button type="button" role="tab" id="tab-retro" aria-controls="role-panel" aria-selected="false" tabindex="-1">Ведущий ретро</button>
+    <button type="button" role="tab" id="tab-metrics" aria-controls="role-panel" aria-selected="false" tabindex="-1">Разборщик метрик</button>
+  </nav>
+  <div id="role-panel" role="tabpanel" aria-labelledby="tab-daily" class="layout">
+    <section class="card stage" aria-labelledby="role-title">
+      <h2 id="role-title"></h2>
+      <div class="wheel" aria-hidden="true">
+        <div class="pointer"></div>
+        <canvas width="1000" height="1000"></canvas>
+        <img class="hub" src="yakubovich.webp" width="192" height="192" alt="">
+      </div>
+      <button class="primary spin" id="spin" type="button"><span aria-hidden="true">↻</span> <span id="spin-label">Крутить колесо</span></button>
+      <div class="spin-settings">
+        <label for="spin-duration">Время вращения</label>
+        <select id="spin-duration">
+          <option value="3">3 сек</option>
+          <option value="5">5 сек</option>
+          <option value="10">10 сек</option>
+          <option value="15">15 сек</option>
+          <option value="20">20 сек</option>
+          <option value="30">30 сек</option>
+          <option value="60">60 сек</option>
+        </select>
+        <label class="music-toggle"><input id="music-enabled" type="checkbox" checked> Музыка</label>
+      </div>
+      <audio id="spin-music" src="wheel-1995.mp3" preload="auto"></audio>
+      <p id="music-warning" class="warning" role="status" hidden>Музыку не удалось воспроизвести.</p>
+      <p class="music-credit"><a href="https://bruniafx.ru/noise/zvuk-vrascheniya-barabana-peredacha-1995-goda" target="_blank" rel="noopener noreferrer">«Поле чудес», 1995 · Bruni AFX</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA</a></p>
+      <p id="storage-warning" class="warning" hidden>Браузер не смог сохранить изменения.</p>
+    </section>
+    <aside class="side" aria-label="Участники ротации">
+      <section class="card people">
+        <div class="card-heading"><h2>На колесе <span class="count" id="active-count"></span></h2><button id="edit" type="button" class="quiet">Изменить</button></div>
+        <div class="names" id="active"></div>
+      </section>
+      <section class="card people parking">
+        <div class="card-heading"><h2>Парковка <span class="count" id="parked-count"></span></h2></div>
+        <p class="subtext">Сюда попадают те, чья очередь уже выпала.</p>
+        <div class="names" id="parked"></div>
+        <button type="button" class="reset" id="reset"><span aria-hidden="true">↶</span> Сбросить парковку</button>
+      </section>
+      <section class="result" aria-live="polite" id="result">
+        <span class="result-mark" aria-hidden="true">✦</span>
+        <div><p id="result-label"></p><strong id="result-name"></strong></div>
+      </section>
+    </aside>
+  </div>
+</main>
+<dialog id="editor">
+  <form id="edit-form">
+    <div class="dialog-head"><h2>Участники</h2><button type="button" class="icon-button" id="close-editor" aria-label="Закрыть">×</button></div>
+    <p class="subtext" id="editor-role"></p>
+    <div id="editor-rows"></div>
+    <button type="button" class="quiet" id="add">+ Добавить участника</button>
+    <p class="warning" id="edit-error" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="quiet" id="cancel-edit">Отмена</button><button class="primary" type="submit">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="reset-dialog">
+  <form method="dialog">
+    <h2>Сбросить парковку?</h2>
+    <p class="subtext">Все участники из парковки вернутся на колесо этой роли.</p>
+    <div class="dialog-actions"><button class="quiet" value="cancel" autofocus>Отмена</button><button class="primary" value="reset">Сбросить</button></div>
+  </form>
+</dialog>
+</body>
+</html>
